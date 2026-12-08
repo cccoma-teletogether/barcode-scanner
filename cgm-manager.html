@@ -138,6 +138,9 @@
       gap: 2px; font-size: 12px;
     }
     .cal-header { text-align: center; color: var(--muted); padding: 4px 0; font-size: 11px; }
+    /* 3개월 이상 보기: 달력 영역만 스크롤하고 요일 줄은 위에 고정 */
+    .cal-scroll.long { max-height: 75vh; overflow-y: auto; }
+    .cal-scroll.long .cal-header { position: sticky; top: 0; z-index: 2; background: var(--panel); box-shadow: 0 0 0 2px var(--panel); }
     .cal-day {
       height: 76px; max-height: 76px; min-height: 0; border: 1px solid var(--line); border-radius: 4px;
       padding: 2px 4px; position: relative; background: var(--panel); vertical-align: top;
@@ -750,8 +753,18 @@
               <select id="calSpan" class="cal-span-select">
                 <option value="1">1개월</option>
                 <option value="2">2개월</option>
+                <option value="3">3개월</option>
+                <option value="4">4개월</option>
+                <option value="5">5개월</option>
+                <option value="6">6개월</option>
+                <option value="7">7개월</option>
+                <option value="8">8개월</option>
+                <option value="9">9개월</option>
+                <option value="10">10개월</option>
+                <option value="11">11개월</option>
+                <option value="12">12개월</option>
               </select>
-              <!-- 2개월 보기에서 둘째 달 칸의 테두리·배경 색 -->
+              <!-- 2개월 이상 보기에서 한 달 걸러 적용하는 테두리·배경 색 -->
               <div id="calAltColorBox" class="cal-alt-color" hidden>
                 <span class="mini" id="calAltColorLabel"></span>
                 <span id="calAltColorPresets" class="cal-alt-presets"></span>
@@ -4669,9 +4682,11 @@
       }
     }
 
-    // 사용계획 캘린더에서 한 번에 보여줄 개월 수(1 또는 2). localStorage에 기억해 다음 방문에도 유지한다.
+    // 사용계획 캘린더에서 한 번에 보여줄 개월 수(1~12). localStorage에 기억해 다음 방문에도 유지한다.
     const CAL_SPAN_KEY = 'cgm_cal_span';
-    let planCalSpan = Number(localStorage.getItem(CAL_SPAN_KEY)) === 2 ? 2 : 1;
+    const CAL_LONG_SPAN = 3; // 이 개월 수 이상이면 달력만 따로 스크롤해 화면 전체가 길어지지 않게 한다
+    const clampCalSpan = v => Math.min(12, Math.max(1, Math.round(Number(v)) || 1));
+    let planCalSpan = clampCalSpan(localStorage.getItem(CAL_SPAN_KEY));
 
     // 연-월부터 monthCount개월을 하나로 이어 붙인 달력 그리드(cal-grid) HTML을 만든다.
     // 2개월 보기에서도 두 달 사이에 빈 칸 없이 같은 주에 이어지고, 다음 달 1일에는 "○월" 표시를 붙인다.
@@ -4781,27 +4796,35 @@
         ? state.plans.find(p => p.id === planEditingPlanId)?.startDate
         : null;
 
-      // 2개월 보기는 두 달을 한 그리드로 이어 붙이고 제목도 "○년 ○월 ~ ○월" 하나로 표시한다
+      // 여러 달 보기는 한 그리드로 이어 붙이고 제목도 "○년 ○월 ~ ○월" 하나로 표시한다
       const last = new Date(year, month + planCalSpan - 1, 1);
       const lastY = last.getFullYear(), lastM = last.getMonth();
       const title = planCalSpan === 1
         ? `${year}년 ${month + 1}월`
         : `${year}년 ${month + 1}월 ~ ${lastY !== year ? `${lastY}년 ` : ''}${lastM + 1}월`;
 
+      // 긴 보기의 스크롤 위치는 같은 기간을 다시 그릴 때(계획 이동·삭제 등) 유지한다. 시작일 수정 중에는 맨 위(해당 달)로
+      const scrollKey = `${year}-${month}-${planCalSpan}`;
+      const prevScroller = els.calGrid.querySelector('.cal-scroll');
+      const keepTop = !editingStart && prevScroller?.dataset.key === scrollKey ? prevScroller.scrollTop : 0;
+
       els.calGrid.innerHTML = `
         <div class="cal-month-label">${title}</div>
         <span id="calSpanSlot"></span>
-        <div class="cal-grid">${buildMonthGridHtml(year, month, allPlans, editingStart, today, planCalSpan)}</div>
+        <div class="cal-scroll${planCalSpan >= CAL_LONG_SPAN ? ' long' : ''}" data-key="${scrollKey}">
+          <div class="cal-grid">${buildMonthGridHtml(year, month, allPlans, editingStart, today, planCalSpan)}</div>
+        </div>
       `;
       els.calGrid.style.setProperty('--alt-month', calAltColor());
+      if (keepTop) els.calGrid.querySelector('.cal-scroll').scrollTop = keepTop;
 
       // 보기 선택·색상 줄은 매번 새로 만들지 않고 기존 DOM 노드를 그대로 제목 아래로 옮긴다(상태 보존)
       const slot = document.getElementById('calSpanSlot');
       if (slot) slot.replaceWith(calSpanUi.row);
-      renderCalAltColorBox(lastM + 1);
+      renderCalAltColorBox(lastM + 1); // 2개월 보기에서는 lastM이 둘째 달
     }
 
-    // 2개월 보기 둘째 달 색상: 프리셋을 누르거나 색상 선택기로 직접 고른다 (설정 calAltColor에 저장)
+    // 2개월 이상 보기에서 한 달 걸러 칠하는 색상: 프리셋을 누르거나 색상 선택기로 직접 고른다 (설정 calAltColor에 저장)
     const CAL_ALT_PRESETS = ['#b4a7f0', '#7fd3b4', '#f4a98c', '#93c5f0', '#f2a7c6', '#f0d36b'];
     // 달력을 다시 그릴 때(innerHTML) 함께 지워지지 않도록 노드를 붙잡아 둔다
     const calSpanUi = {
@@ -4817,10 +4840,10 @@
     }
     function renderCalAltColorBox(secondMonth) {
       const box = calSpanUi.box;
-      box.hidden = planCalSpan !== 2;
+      box.hidden = planCalSpan < 2;
       if (box.hidden) return;
       const cur = calAltColor();
-      calSpanUi.label.textContent = `${secondMonth}월 테두리`;
+      calSpanUi.label.textContent = planCalSpan === 2 ? `${secondMonth}월 테두리` : '격월 테두리';
       calSpanUi.presets.innerHTML = CAL_ALT_PRESETS.map(c =>
         `<button type="button" class="cal-alt-swatch${c === cur ? ' selected' : ''}" data-alt-color="${c}" style="background:${c};" title="${c}" aria-label="색상 ${c}"></button>`).join('');
       calSpanUi.input.value = cur;
@@ -5287,7 +5310,7 @@
 
     els.calSpan.value = String(planCalSpan);
     els.calSpan.addEventListener('change', () => {
-      planCalSpan = els.calSpan.value === '2' ? 2 : 1;
+      planCalSpan = clampCalSpan(els.calSpan.value);
       localStorage.setItem(CAL_SPAN_KEY, String(planCalSpan));
       renderCalendar();
     });
@@ -5490,9 +5513,21 @@
       document.body.appendChild(g); touchDrag.ghost = g;
       if (navigator.vibrate) { try { navigator.vibrate(15); } catch (_) {} }
       touchDragHover();
-      // 화면 위·아래 가장자리에 손가락을 대고 있으면 자동으로 스크롤
+      // 화면 위·아래 가장자리에 손가락을 대고 있으면 자동으로 스크롤.
+      // 긴 달력(따로 스크롤되는 영역)의 위·아래 가장자리에서는 달력을 먼저 스크롤한다
       touchDrag.scroller = setInterval(() => {
         const edge = 70, h = window.innerHeight;
+        const box = els.calGrid.querySelector('.cal-scroll.long');
+        if (box) {
+          const r = box.getBoundingClientRect();
+          const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, h);
+          if (touchDrag.x >= r.left && touchDrag.x <= r.right && touchDrag.y >= top && touchDrag.y <= bottom) {
+            const dir = touchDrag.y < top + 50 ? -1 : (touchDrag.y > bottom - 50 ? 1 : 0);
+            const before = box.scrollTop;
+            if (dir) box.scrollTop += dir * 12;
+            if (box.scrollTop !== before) { touchDragHover(); return; }
+          }
+        }
         if (touchDrag.y < edge) window.scrollBy(0, -14); else if (touchDrag.y > h - edge) window.scrollBy(0, 14); else return;
         touchDragHover();
       }, 16);
