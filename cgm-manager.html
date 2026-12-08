@@ -5289,14 +5289,15 @@
       focusPlanCalendar();
     });
 
+    // 이전/다음은 보기 개월 수와 관계없이 한 달씩 넘긴다
     els.calPrev.addEventListener('click', () => {
-      planCalMonth -= planCalSpan;
+      planCalMonth -= 1;
       while (planCalMonth < 0) { planCalMonth += 12; planCalYear--; }
       renderCalendar();
     });
 
     els.calNext.addEventListener('click', () => {
-      planCalMonth += planCalSpan;
+      planCalMonth += 1;
       while (planCalMonth > 11) { planCalMonth -= 12; planCalYear++; }
       renderCalendar();
     });
