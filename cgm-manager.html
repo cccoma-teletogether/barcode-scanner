@@ -477,11 +477,12 @@
           <select id="filterType"></select>
           <select id="filterStatus">
             <option value="">상태 전체</option>
-            <option value="hide_archived" selected>폐기 제외</option>
+            <option value="hide_archived" selected>폐기·양도 제외</option>
             <option value="ready">미개봉</option>
             <option value="shelf_warning">유효기간 임박</option>
             <option value="expired">만료</option>
             <option value="archived">폐기</option>
+            <option value="transferred">양도</option>
           </select>
           <select id="sortBy">
             <option value="effectiveAsc">상태순 (폐기·만료·사용중·임박·미개봉)</option>
@@ -581,7 +582,7 @@
                 <input id="formPresoakedAt" type="date" />
               </label>
               <label title="실제 종료(폐기)일 — 입력하면 폐기 처리됩니다">
-                <div class="mini">종료일 · 입력 시 폐기</div>
+                <div class="mini" id="formArchivedLabel">종료일 · 입력 시 폐기</div>
                 <input id="formArchivedAt" type="date" />
               </label>
             </div>
@@ -881,7 +882,7 @@
                   <span class="mini">일 이상 지난 항목</span>
                 </div>
                 <button class="btn danger" id="cleanupOldItems" type="button" style="margin-top:8px;">정리 대상 확인 후 삭제</button>
-                <div class="mini" style="margin-top: 6px; color: var(--muted);">폐기(사용 종료) 처리된 재고 중 종료일이 오래된 항목을 삭제해 용량을 확보합니다. 삭제 전 자동 백업을 남깁니다.</div>
+                <div class="mini" style="margin-top: 6px; color: var(--muted);">폐기(사용 종료) 처리된 재고 중 종료일이 오래된 항목을 삭제해 용량을 확보합니다. 양도 기록은 지우지 않습니다. 삭제 전 자동 백업을 남깁니다.</div>
               </div>
               <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);">
                 <div class="mini" style="margin-bottom: 8px; color: var(--red);">위험 구역</div>
@@ -935,6 +936,7 @@
         <button class="btn" type="button" id="detailEdit">수정</button>
         <button class="btn" type="button" id="detailUseStart">사용 시작</button>
         <button class="btn" type="button" id="detailUseEnd">사용 종료</button>
+        <button class="btn" type="button" id="detailTransfer">양도</button>
         <button class="btn danger" type="button" id="detailArchive">폐기</button>
         <button class="btn danger" type="button" id="detailDelete">삭제</button>
       </div>
@@ -1302,7 +1304,26 @@
       '2027-10-09': '한글날',
       '2027-10-11': '대체공휴일(한글날)',
       '2027-12-25': '성탄절',
-      '2027-12-27': '대체공휴일(성탄절)'
+      '2027-12-27': '대체공휴일(성탄절)',
+      // 2028년
+      '2028-01-01': '신정',
+      '2028-01-26': '설날 연휴',
+      '2028-01-27': '설날',
+      '2028-01-28': '설날 연휴',
+      '2028-03-01': '삼일절',
+      '2028-04-12': '국회의원선거일',
+      '2028-05-01': '노동절',
+      '2028-05-02': '부처님오신날',
+      '2028-05-05': '어린이날',
+      '2028-06-06': '현충일',
+      '2028-07-17': '제헌절',
+      '2028-08-15': '광복절',
+      '2028-10-02': '추석 연휴',
+      '2028-10-03': '추석·개천절',
+      '2028-10-04': '추석 연휴',
+      '2028-10-05': '대체공휴일(개천절)',
+      '2028-10-09': '한글날',
+      '2028-12-25': '성탄절'
     };
     function holidayName(dateStr) {
       return (state.settings.customHolidays && state.settings.customHolidays[dateStr])
@@ -1434,6 +1455,7 @@
       detailUseStart: document.getElementById('detailUseStart'),
       detailUseEnd: document.getElementById('detailUseEnd'),
       detailArchive: document.getElementById('detailArchive'),
+      detailTransfer: document.getElementById('detailTransfer'),
       detailDelete: document.getElementById('detailDelete'),
       rowTemplate: document.getElementById('rowTemplate'),
       planSensorList: document.getElementById('planSensorList'),
@@ -1574,8 +1596,19 @@
       return type.color || DEFAULT_SENSOR_TYPE_MAP[type.id]?.color || '#64748b';
     }
 
+    // 사용을 시작했거나 폐기·양도한 센서의 계획은 더 이상 '계획'이 아니다 (실제 사용 기록이 대신한다)
+    function stalePlans() {
+      const waiting = new Set(state.inventory.filter(it => !it.openedAt && !it.archived).map(it => it.id));
+      return state.plans.filter(p => !waiting.has(p.invId));
+    }
+    function dropStalePlans() {
+      const stale = new Set(stalePlans());
+      if (stale.size) state.plans = state.plans.filter(p => !stale.has(p));
+    }
+
     let _quotaWarned = false; // 용량 경고 중복 방지 (세션당 1회)
     function saveState() {
+      dropStalePlans();
       const json = JSON.stringify(state);
       try {
         localStorage.setItem(STORAGE_KEY, json);
@@ -1842,6 +1875,16 @@
       };
       _calcCache.set(item.id, result);
       return result;
+    }
+    // 양도한 센서는 계산상 폐기와 같이 재고에서 빠지되, 표시는 '양도'로 구분한다
+    function isTransferred(item) {
+      return !!(item?.archived && item.transferred);
+    }
+    function transferText(item) {
+      return `양도 ${fmtDate(item.archivedAt)}${item.transferNote ? ` · ${item.transferNote}` : ''}`;
+    }
+    function itemStatusLabel(item, status) {
+      return isTransferred(item) ? '양도' : statusLabel(status);
     }
     function statusLabel(status) {
       return {
@@ -3100,7 +3143,7 @@
         ? inUseOpened
         : opened.sort((x, y) => y.openedAt.localeCompare(x.openedAt)).slice(0, 1);
       const stats = [
-        { label: '전체 재고', value: active.length, hint: '폐기 제외 기준', color: 'var(--primary)', ratio: 100 },
+        { label: '전체 재고', value: active.length, hint: '폐기·양도 제외 기준', color: 'var(--primary)', ratio: 100 },
         { label: '미개봉', value: ready, hint: '바로 사용할 수 있는 재고', color: '#0ea5e9', ratio: active.length ? (ready / active.length) * 100 : 0 },
         { label: '사용중', value: inUse, hint: '현재 부착 중', color: '#22c55e', ratio: active.length ? (inUse / active.length) * 100 : 0 },
         { label: '유효기간 임박', value: shelfWarning, hint: '보관 유효기간 기준', color: 'var(--orange)', ratio: active.length ? (shelfWarning / active.length) * 100 : 0 },
@@ -3541,6 +3584,8 @@
         .filter(it => {
           if (!statusFilter) return true;
           if (statusFilter === 'hide_archived') return it.calc.status !== 'archived';
+          if (statusFilter === 'transferred') return isTransferred(it);
+          if (statusFilter === 'archived') return it.calc.status === 'archived' && !it.transferred;
           return it.calc.status === statusFilter;
         })
         .sort((a, b) => compareItems(a, b, sortBy));
@@ -3556,6 +3601,7 @@
               <div class="name"><span class="badge" style="background:${typeColor}22; color:${typeColor}; border-color:${typeColor}33; margin-right:6px;">■</span>${escapeHtml(type?.name || '알 수 없음')}</div>
               <div class="meta">${item.serial ? `S/N ${escapeHtml(item.serial)}` : '일련번호 없음'} · ${type ? `${type.wearDays}일 사용` : '사용기간 없음'}</div>
               <div class="meta">유효기간 ${fmtDate(item.expiry) || '-'}</div>
+              ${isTransferred(item) ? `<div class="meta">${escapeHtml(transferText(item))}</div>` : ''}
               ${item.openedAt ? `<div class="meta">사용기간 ${fmtDate(item.openedAt)} ~ ${fmtDate(item.archived ? (item.archivedAt || item.calc.wearEnd) : item.calc.wearEnd)}</div>` : ''}
               ${tags ? `<div class="stack" style="margin-top:6px;">${tags}</div>` : ''}
               ${planBadge ? `<div style="margin-top:4px;">${planBadge}</div>` : ''}
@@ -3570,7 +3616,7 @@
             </div>
             <div class="stack" style="justify-content:flex-end;">
               ${item.calc.earlyEnd ? `<span class="status shelf_warning">조기종료</span>` : ''}
-              <span class="status ${item.calc.status}">${statusLabel(item.calc.status)}</span>
+              <span class="status ${item.calc.status}">${itemStatusLabel(item, item.calc.status)}</span>
             </div>
             <div class="stack">
               <button class="btn small" data-action="detail" data-id="${item.id}">상세</button>
@@ -3766,6 +3812,54 @@
         delete moved.partialReason;
         return moved;
       });
+    }
+
+    // 서로 2일 이상 겹치는 계획 쌍. 한 번에 하나만 착용하므로 종류를 가리지 않으며, 지금 착용 중인 센서도 포함한다
+    function planOverlapPairs() {
+      const list = [...state.plans, ...inUsePseudoPlans().filter(p => !p._archived && !p._ended)]
+        .sort((a, b) => a.startDate.localeCompare(b.startDate));
+      const pairs = new Map();
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i], b = list[j];
+          const endA = planEndDate(a), endB = planEndDate(b);
+          const days = daysBetween(b.startDate, endA < endB ? endA : endB) + 1;
+          if (days > 1) pairs.set([a.id, b.id].sort().join('|'), { a, b, days });
+        }
+      }
+      return pairs;
+    }
+    // 계획을 함께 민 뒤 새로 겹치거나 더 많이 겹치게 된 곳이 있으면 확인을 받는다. 취소하면 false (호출 쪽에서 되돌림)
+    function confirmNewOverlaps(before) {
+      const added = [...planOverlapPairs()].filter(([key, v]) => v.days > (before.get(key)?.days || 0)).map(([, v]) => v);
+      if (!added.length) return true;
+      const label = p => `${p._inUse ? '[사용중] ' : p.pinned ? '[고정] ' : ''}${sensorTypeById(p.typeId)?.name || p.typeId} ${p.startDate}~${planEndDate(p)}`;
+      const lines = added.slice(0, 5).map(v => `· ${label(v.a)}\n   ↔ ${label(v.b)} : ${v.days}일 겹침`).join('\n');
+      return confirm(`옮기면 계획이 2일 이상 겹치는 곳이 ${added.length}건 생깁니다.\n${lines}${added.length > 5 ? `\n… 외 ${added.length - 5}건` : ''}\n\n그래도 저장할까요?`);
+    }
+
+    // 계획이 있던 센서를 계획과 다른 날에 사용 시작했으면 뒤 계획도 함께 옮길지 묻는다 (고정 계획은 그대로)
+    function offerShiftAfterStart(oldPlan, startedAt) {
+      const delta = daysBetween(oldPlan.startDate, startedAt);
+      if (!delta) return;
+      const later = state.plans.filter(p => p.startDate >= oldPlan.startDate);
+      const movable = later.filter(p => !p.pinned);
+      if (!movable.length) return;
+      const pinnedCount = later.length - movable.length;
+      const dir = delta > 0 ? `${delta}일 뒤로` : `${-delta}일 앞으로`;
+      if (!confirm(`계획(${oldPlan.startDate})과 다른 날(${startedAt})에 사용을 시작했습니다.\n뒤의 계획 ${movable.length}건도 ${dir} 옮길까요?${pinnedCount ? `\n(고정한 계획 ${pinnedCount}건은 그대로 둡니다)` : ''}\n\n[취소]를 누르면 뒤 계획은 그대로 둡니다.`)) return;
+      const snapshot = state.plans.map(p => ({ ...p }));
+      const lateBefore = latePlanIds();
+      const overlapBefore = planOverlapPairs();
+      shiftPlansAfter(oldPlan.startDate, delta, null);
+      if (!confirmNewOverlaps(overlapBefore) || !confirmNewLatePlans(lateBefore)) {
+        state.plans = snapshot;
+        showToast('뒤 계획은 옮기지 않았습니다.', 'info');
+        return;
+      }
+      saveState();
+      rerender();
+      showToast(`뒤의 계획 ${movable.length}건을 ${dir} 옮겼습니다.`);
     }
 
     function renderPlanOverlapWarn(typeId, startDate, endDate, excludePlanId) {
@@ -5189,9 +5283,10 @@
         return;
       }
       // 이후 계획 수(종류 무관)
-      const affected = state.plans.filter(p => p.id !== planEditingPlanId && p.startDate >= plan.startDate).length;
+      const later = state.plans.filter(p => p.id !== planEditingPlanId && p.startDate >= plan.startDate);
+      const pinnedCount = later.filter(p => p.pinned).length;
       const dir = delta > 0 ? `+${delta}일 뒤로` : `${delta}일 앞으로`;
-      els.planEditShiftInfo.textContent = `이 계획 포함, 이후 계획 ${affected + 1}건이 ${dir} 밀립니다.`;
+      els.planEditShiftInfo.textContent = `이 계획 포함, 이후 계획 ${later.length - pinnedCount + 1}건이 ${dir} 밀립니다.${pinnedCount ? ` 고정 계획 ${pinnedCount}건은 그대로입니다.` : ''}`;
     }
 
     function closePlanEdit() {
@@ -5250,19 +5345,9 @@
       const lateBefore = latePlanIds();
       if (els.planEditShiftToggle.checked) {
         // 이 계획 포함, 이후 계획(종류 무관) 모두 밀기
+        const overlapBefore = planOverlapPairs();
         shiftPlansAfter(plan.startDate, delta, null, plan.id);
-        const movedPlan = state.plans.find(p => p.id === planEditingPlanId);
-        if (movedPlan) {
-          const movedEnd = planEndDate(movedPlan);
-          const overlapAfterShift = planOverlaps(movedPlan.typeId, movedPlan.startDate, movedEnd, movedPlan.id);
-          if (overlapAfterShift.length) {
-            const names = overlapAfterShift.map(p => `${p.startDate}~${planEndDate(p)}`).join(', ');
-            if (!confirm(`이동 후 같은 종류 계획과 2일 이상 겹칩니다.\n겹치는 구간: ${names}\n계속 저장할까요?`)) {
-              state.plans = snapshot; // 롤백
-              return;
-            }
-          }
-        }
+        if (!confirmNewOverlaps(overlapBefore)) { state.plans = snapshot; return; } // 롤백
       } else {
         // 이 계획만 이동, 다른 계획은 그대로 유지
         const newEnd = planEndDate({ ...plan, startDate: newStart, partialEnd: undefined });
@@ -5472,8 +5557,9 @@
         const delta = daysBetween(plan.startDate, newStart);
         const snapshot = state.plans.map(p => ({ ...p }));
         const lateBefore = latePlanIds();
+        const overlapBefore = planOverlapPairs();
         shiftPlansAfter(plan.startDate, delta, null, plan.id);
-        if (!confirmNewLatePlans(lateBefore)) { state.plans = snapshot; rerender(); return; }
+        if (!confirmNewOverlaps(overlapBefore) || !confirmNewLatePlans(lateBefore)) { state.plans = snapshot; rerender(); return; }
         saveState();
         rerender();
       }
@@ -5598,6 +5684,7 @@
       els.inventoryForm.reset();
       els.formExpiry.value = todayISO();
       els.formOpenedAt.value = '';
+      document.getElementById('formArchivedLabel').textContent = '종료일 · 입력 시 폐기';
       els.formType.value = '';
       if (els.scanTypeSelect) els.scanTypeSelect.value = '';
       renderScanGuidance('');
@@ -5643,6 +5730,7 @@
       els.formOpenedAt.value = item.openedAt || '';
       els.formPresoakedAt.value = item.presoakedAt || '';
       els.formArchivedAt.value = item.archived ? (item.archivedAt || '') : '';
+      document.getElementById('formArchivedLabel').textContent = isTransferred(item) ? '양도일 · 지우면 양도 취소' : '종료일 · 입력 시 폐기';
       els.formSerial.value = item.serial || '';
       els.formNotes.value = item.notes || '';
       if (!item.openedAt && calcItem.status === 'in_use') {
@@ -5746,9 +5834,12 @@
         ${item.presoakedAt ? `<div class="kv"><div class="k">프리소킹한 날짜</div><div class="v">${fmtDate(item.presoakedAt)}</div></div>` : ''}
         <div class="kv"><div class="k">사용기간</div><div class="v">${type?.wearDays ?? '-'}일</div></div>
         <div class="kv"><div class="k">사용기간 종료일</div><div class="v">${fmtDate(c.wearEnd)}${c.wearRemaining != null ? ` <span class="meta">(${fmtDday(c.wearRemaining)})</span>` : ''}</div></div>
-        ${item.archived ? `<div class="kv"><div class="k">실제 종료(폐기)일</div><div class="v">${fmtDate(item.archivedAt)}${c.earlyEnd ? ` <span class="status shelf_warning">조기종료</span>` : ''}</div></div>` : ''}
-        <div class="kv"><div class="k">실효 종료일</div><div class="v">${fmtDate(c.effective)}</div></div>
-        <div class="kv"><div class="k">상태</div><div class="v"><span class="status ${c.status}">${statusLabel(c.status)}</span></div></div>
+        ${isTransferred(item)
+          ? `<div class="kv"><div class="k">양도일</div><div class="v">${fmtDate(item.archivedAt)}</div></div>
+             <div class="kv"><div class="k">양도 메모</div><div class="v">${escapeHtml(item.transferNote || '-')}</div></div>`
+          : `${item.archived ? `<div class="kv"><div class="k">실제 종료(폐기)일</div><div class="v">${fmtDate(item.archivedAt)}${c.earlyEnd ? ` <span class="status shelf_warning">조기종료</span>` : ''}</div></div>` : ''}
+             <div class="kv"><div class="k">실효 종료일</div><div class="v">${fmtDate(c.effective)}</div></div>`}
+        <div class="kv"><div class="k">상태</div><div class="v"><span class="status ${c.status}">${itemStatusLabel(item, c.status)}</span></div></div>
         <div class="kv"><div class="k">메모</div><div class="v">${escapeHtml(item.notes || '-')}</div></div>
         ${item.labelImg ? `<div class="kv" style="align-items:flex-start;"><div class="k">라벨 이미지</div><div class="v"><img src="${item.labelImg}" style="max-width:100%;border-radius:4px;border:1px solid var(--line);" alt="라벨" /></div></div>` : ''}
       `;
@@ -5763,9 +5854,11 @@
           const input = promptForDate(`실제로 프리소킹(미리 부착)한 날짜를 입력하세요. 입력하지 않으려면 지우고 확인을 누르세요.`, item.presoakedAt || suggested);
           presoakedAt = input || '';
         }
+        const oldPlan = item.openedAt ? null : state.plans.find(p => p.invId === id);
         els.detailDialog.close();
         updateItem(id, { openedAt: date, presoakedAt });
-        showToast(`사용을 시작했습니다. (${date})`);
+        showToast(oldPlan ? `사용을 시작했습니다. (${date}) 계획이 '사용중'으로 바뀌었습니다.` : `사용을 시작했습니다. (${date})`);
+        if (oldPlan) offerShiftAfterStart(oldPlan, date);
       };
       els.detailUseEnd.onclick = () => {
         // 사용기간이 이미 끝난 센서는 사용기간 종료일을 기본값으로 제안해, 늦게 처리해도 실제 사용 이력이 어긋나지 않게 한다
@@ -5781,6 +5874,19 @@
         els.detailDialog.close();
         updateItem(id, { archived: true, archivedAt: date });
         showToast(`사용을 종료하고 폐기 처리했습니다. (${date})`);
+      };
+      // 양도는 아직 열지 않은 센서만 가능. 양도한 센서에는 사용·폐기 버튼을 숨긴다
+      els.detailTransfer.style.display = item.openedAt || item.archived ? 'none' : '';
+      [els.detailUseStart, els.detailUseEnd, els.detailArchive].forEach(btn => { btn.style.display = isTransferred(item) ? 'none' : ''; });
+      els.detailTransfer.onclick = () => {
+        const plan = state.plans.find(p => p.invId === id);
+        const date = promptForDate(`다른 사람에게 준 날짜를 입력하세요.${plan ? `\n이 센서의 사용계획(${plan.startDate})은 삭제됩니다.` : ''}`, todayISO());
+        if (date === null) return;
+        const note = prompt('받는 사람이나 메모를 남기세요. (비워 두어도 됩니다)', '');
+        if (note === null) return;
+        els.detailDialog.close();
+        updateItem(id, { archived: true, archivedAt: date, transferred: true, transferNote: note.trim() });
+        showToast(`양도로 기록했습니다. (${date})`);
       };
       els.detailArchive.onclick = () => {
         const date = promptForDate('폐기 처리할 날짜를 입력하세요.', todayISO());
@@ -5854,6 +5960,8 @@
       renderSettings();
       renderTypeSelects();
       renderPlan();
+      if (planEditingPlanId && !state.plans.some(p => p.id === planEditingPlanId)) closePlanEdit();
+      if (planSelectedInvId && !state.inventory.some(it => it.id === planSelectedInvId && !it.openedAt && !it.archived)) closePlanForm();
     }
 
     els.viewButtons.forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
@@ -5928,12 +6036,17 @@
         ...(lastScannedLabelImg ? { labelImg: lastScannedLabelImg } : {})
       };
       const idx = state.inventory.findIndex(x => x.id === id);
+      // 계획이 있던 미개봉 센서에 개봉일을 새로 넣으면 '사용 시작'과 같게 처리한다
+      const startedPlan = idx >= 0 && !state.inventory[idx].openedAt && payload.openedAt && !payload.archived
+        ? state.plans.find(p => p.invId === id) : null;
+      if (!archivedAt) Object.assign(payload, { transferred: false, transferNote: '' }); // 종료일을 지우면 양도도 취소
       if (idx >= 0) state.inventory[idx] = { ...state.inventory[idx], ...payload };
       else state.inventory.unshift(payload);
       saveState();
       focusFormForNew();
       setView('inventory');
       rerender();
+      if (startedPlan) offerShiftAfterStart(startedPlan, payload.openedAt);
     });
 
     els.typeForm.addEventListener('submit', (e) => {
@@ -6252,7 +6365,7 @@
       const days = Number(els.cleanupDays.value) || 180;
       const cutoff = addDays(todayISO(), -days);
       const targets = state.inventory.filter(it => {
-        if (!it.archived) return false;
+        if (!it.archived || it.transferred) return false; // 양도 기록은 남긴다
         const c = calc(it);
         const refDate = c.effective || it.expiry || it.openedAt || it.createdAt?.slice(0, 10);
         return refDate && refDate < cutoff;
@@ -6310,6 +6423,7 @@
         plans: Array.isArray(backup.plans) ? backup.plans : [],
         settings: mergeSettings(backup.settings)
       };
+      dropStalePlans();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); // saveState() 우회 — 복원본을 autoBackup으로 덮지 않음
       rerender();
       showToast('자동 백업에서 복원했습니다.');
@@ -6346,7 +6460,11 @@
     }
 
     if (!state.sensorTypes.length) state.sensorTypes = structuredClone(DEFAULT_SENSOR_TYPES);
+    // 예전에 남은 지난 계획은 처음 열 때 정리한다 (정리 전 상태는 자동 백업에 남김)
+    const staleAtStart = stalePlans().length;
+    if (staleAtStart) forceAutoBackup();
     saveState();
+    if (staleAtStart) showToast(`이미 사용을 시작했거나 폐기한 센서의 지난 계획 ${staleAtStart}건을 정리했습니다.`, 'info');
     resetTypeForm();
     seedFormDefaults();
     rerender();
