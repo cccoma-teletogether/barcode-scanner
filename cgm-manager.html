@@ -3603,9 +3603,10 @@
         return (b.createdAt || '').localeCompare(a.createdAt || '');
       }
       if (sortBy === 'planAsc') {
-        // 사용계획순: 이미 쓴/쓰는 센서(폐기·조기종료, 종료 처리 필요, 사용중)를 먼저 개봉일 순으로,
-        // 그 다음 계획이 없는 재고(유효기간 임박순), 마지막으로 계획이 있는 재고(계획 시작일 순)
-        const group = (it, c) => it.archived ? 0 : (c.status === 'expired' && it.openedAt) ? 1 : (c.status === 'in_use' ? 2 : (planStartByInv.has(it.id) ? 4 : 3));
+        // 사용계획순: 폐기·양도 → 종료(미개봉 만료 포함) → 사용중을 먼저 개봉일 순으로,
+        // 그 다음 계획이 없는 미개봉(유효기간 임박순), 마지막으로 계획이 있는 재고(계획 시작일 순).
+        // 사용중 여부는 상태가 아니라 개봉일로 본다 (사용중이어도 상태는 '유효기간 임박'일 수 있음)
+        const group = (it, c) => it.archived ? 0 : c.status === 'expired' ? 1 : it.openedAt ? 2 : (planStartByInv.has(it.id) ? 4 : 3);
         const ga = group(a, ca), gb = group(b, cb);
         if (ga !== gb) return ga - gb;
         if (ga < 3) {
