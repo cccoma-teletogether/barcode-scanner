@@ -120,6 +120,10 @@
       .plan-calendar-panel { order: -1; }
     }
     .plan-calendar-panel:focus { outline: none; }
+    /* 등록된 계획 접기/펼치기: 제목 줄 전체가 버튼 */
+    .plan-list-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .plan-list-toggle .badge { margin-left: auto; }
+    .plan-list-caret { width: 1em; color: var(--muted); }
     .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
     .cal-span-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
     .cal-span-select {
@@ -717,10 +721,12 @@
               </div>
             </div>
             <div class="panel section">
-              <div class="stack" style="justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <button type="button" class="plan-list-toggle" id="planListToggle" aria-expanded="true" aria-controls="planListBody">
+                <span class="plan-list-caret" aria-hidden="true">▾</span>
                 <strong>등록된 계획</strong>
                 <span class="badge" id="planCount">0건</span>
-              </div>
+              </button>
+              <div id="planListBody" style="margin-top:6px;">
               <div class="stack" style="justify-content:space-between; align-items:center; margin-bottom:10px; gap:6px;">
                 <select id="planStatusFilter" style="max-width:120px; font-size:12px;">
                   <option value="hide_archived" selected>폐기 제외</option>
@@ -738,6 +744,7 @@
                 "파일로 저장" 시 일련번호(S/N) 포함
               </label>
               <div class="list" id="planList"></div>
+              </div>
             </div>
           </div>
           <!-- 우측: 달력 (좁은 화면에서는 맨 위로) -->
@@ -1555,6 +1562,8 @@
       planStatusFilter: document.getElementById('planStatusFilter'),
       planDeleteAllBtn: document.getElementById('planDeleteAllBtn'),
       planList: document.getElementById('planList'),
+      planListToggle: document.getElementById('planListToggle'),
+      planListBody: document.getElementById('planListBody'),
       calPrev: document.getElementById('calPrev'),
       calNext: document.getElementById('calNext'),
       calToday: document.getElementById('calToday'),
@@ -5482,6 +5491,20 @@
       renderHistoryCalendar();
     });
 
+    // 등록된 계획 접기/펼치기. 접은 상태는 localStorage에 기억한다
+    const PLAN_LIST_COLLAPSED_KEY = 'cgm_plan_list_collapsed';
+    function setPlanListCollapsed(collapsed) {
+      els.planListBody.classList.toggle('hidden', collapsed);
+      els.planListToggle.setAttribute('aria-expanded', String(!collapsed));
+      els.planListToggle.querySelector('.plan-list-caret').textContent = collapsed ? '▸' : '▾';
+    }
+    els.planListToggle.addEventListener('click', () => {
+      const collapsed = !els.planListBody.classList.contains('hidden');
+      setPlanListCollapsed(collapsed);
+      localStorage.setItem(PLAN_LIST_COLLAPSED_KEY, collapsed ? '1' : '');
+    });
+    setPlanListCollapsed(localStorage.getItem(PLAN_LIST_COLLAPSED_KEY) === '1');
+
     function selectPlanInList(planId) {
       planListSelectedId = planId || null;
       // 기존 선택 해제
@@ -5490,6 +5513,8 @@
       const target = els.planList.querySelector(`.plan-list-item[data-plan-id="${CSS.escape(planId)}"]`);
       if (!target) return;
       target.classList.add('plan-selected');
+      // 달력에서 고른 계획은 접혀 있어도 보이도록 펼친다 (기억해 둔 접힘 설정은 바꾸지 않는다)
+      setPlanListCollapsed(false);
       target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
