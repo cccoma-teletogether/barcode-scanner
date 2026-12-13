@@ -799,8 +799,11 @@
           <div class="grid" style="gap:12px;">
             <div class="panel section" style="box-shadow:none;">
               <strong>CGM 사용 가이드</strong>
-              <div class="mini" style="margin:8px 0 10px;">연속혈당측정기(CGM)를 처음 사용하신다면 먼저 읽어보세요.</div>
-              <button class="btn" id="openGeneralGuide" type="button">CGM 기본 안내 보기</button>
+              <div class="mini" style="margin:8px 0 10px;">연속혈당측정기(CGM)를 처음 사용하신다면 먼저 읽어보세요. 사용계획의 "자동 계획 제안" 쓰는 법도 여기에 있습니다.</div>
+              <div class="stack" style="gap:8px;">
+                <button class="btn" id="openGeneralGuide" type="button">CGM 기본 안내 보기</button>
+                <button class="btn" id="openAutoPlanGuide" type="button">자동 계획 사용법</button>
+              </div>
             </div>
             <div class="panel section" style="box-shadow:none;">
               <strong>화면 테마</strong>
@@ -1066,6 +1069,64 @@
         }
       ],
       disclaimer: '이 안내는 CGM을 처음 접하는 사용자를 위한 일반적인 참고 정보이며, 의학적 진단이나 처방을 대신하지 않습니다. 실제 사용법·주의사항·금기사항은 반드시 제품 설명서와 의료진의 안내를 우선 따르세요.'
+    };
+
+    // 자동 계획 제안 사용법(설정 > CGM 사용 가이드). 자동 계획의 동작을 바꾸면 여기 설명도 함께 고친다.
+    const AUTO_PLAN_GUIDE = {
+      title: '자동 계획 사용법',
+      sections: [
+        {
+          heading: '기본 흐름',
+          items: [
+            '사용계획 탭의 "미개봉 재고 선택"에서 "자동 계획 제안"을 누릅니다. 센서는 한 번에 하나만 착용한다고 보고, 종류에 관계없이 한 줄로 이어 붙여 시작일을 제안합니다.',
+            '제안은 미리보기입니다. 넣을 항목을 체크하고 "선택 항목 계획에 추가"를 눌러야 저장됩니다.',
+            '체크를 풀어도 다른 항목의 날짜는 다시 계산되지 않습니다. 어떤 센서를 빼고 날짜를 다시 계산하려면 그 항목의 "제외"를 누르세요.',
+            '이미 등록한 계획은 그대로 두고 빈 자리를 채웁니다. "이미 계획이 있는 재고도 포함해 전체를 다시 배치"를 켜면 기존 계획의 시작일이 바뀔 수 있습니다.',
+            '시작일은 자동으로 채워지며 직접 바꿀 수 있습니다.',
+            '⚠ 표시 항목은 그 날짜에 시작하면 유효기간 규칙을 어기게 되므로 처음부터 체크되어 있지 않습니다.'
+          ]
+        },
+        {
+          heading: '배치 방식',
+          items: [
+            '유효기간 순(기본): 우선순위가 높은 종류부터, 같은 우선순위 안에서는 유효기간이 빠른 센서부터 배치합니다.',
+            '손실 최소화: 등록한 계획은 무시하고(고정한 계획과 제외 센서의 계획은 유지) 미개봉 재고 전부를 다시 배치해 옵션을 비교합니다.',
+            '① 버리는 개수 최소 / ② 선택한 대상 종류를 뒤로 미룸(②′는 대상 종류의 손실 허용) / ③ 대상 종류가 손실을 떠안음 / ④ 이용일수 최대(엄격형 Dexcom G7은 유효기간 종료일까지 부분 착용)',
+            '손실로 빠지는 재고에 기존 계획이 있으면 적용할 때 삭제됩니다(삭제 전에 확인합니다).'
+          ]
+        },
+        {
+          heading: '종류별 우선순위 · 최대 연속 (세부 규칙)',
+          items: [
+            '"세부 규칙"을 펼쳐서 정합니다. 우선순위는 5(최우선)~1(최후순위)이며 기본은 3, GS1만 기본 1입니다.',
+            '최대 연속은 같은 종류를 몇 개까지 이어 붙일지입니다. 지금 착용 중인 센서부터 셉니다. 예) CareSens 착용 중에 CareSens를 1개로 두면 바로 다음은 다른 종류, 2개로 두면 CareSens를 한 번 더 쓴 뒤 다른 종류가 옵니다.',
+            '유효기간이 우선입니다. 규칙을 따르면 유효기간을 넘기는 센서가 생기거나 다른 종류가 남아 있지 않으면 규칙대로 하지 않습니다. 빈 날은 만들지 않습니다.',
+            '우선순위와 연속 제한에 따른 순서는 "유효기간 순" 방식과 손실 최소화의 옵션 ①에 적용됩니다.'
+          ]
+        },
+        {
+          heading: '교체일 회피 (세부 규칙)',
+          items: [
+            '공휴일, 요일, 회피 기간(예: 여행)을 고르면, 교체일이 거기에 걸릴 때 앞 센서를 최대 1~3일 일찍 끝내고 교체합니다.',
+            '오늘 이전이나 고정한 계획 쪽으로는 당기지 않습니다. 당길 수 있는 날이 없으면 원래 날짜에 둡니다.'
+          ]
+        },
+        {
+          heading: '센서 제외',
+          items: [
+            '제안 목록이나 손실 목록의 "제외"를 누르면 그 센서만 자동 계획에서 빠집니다. 재고는 그대로 남습니다.',
+            '"자동 계획에서 제외한 센서" 목록에서 사유와 보류 기한을 적거나 "다시 포함"할 수 있습니다. 보류 기한이 지나면 자동으로 다시 포함됩니다.'
+          ]
+        },
+        {
+          heading: '계획 고정 📌',
+          items: [
+            '등록한 계획 목록의 📌를 누르면 전체 다시 배치, 손실 최소화, "함께 밀기"에서 그 계획은 움직이지 않습니다.',
+            '자동 배치는 고정 계획의 앞뒤를 채우며, 고정 계획 시작 전에 다 못 쓰는 센서는 그날 조기 교체로 제안합니다. 사용기간의 절반도 못 쓰게 되면 체크하지 않은 채로 보여 줍니다.',
+            '"함께 밀기"로 계획끼리 새로 2일 이상 겹치게 되면 저장하기 전에 확인합니다.'
+          ]
+        }
+      ]
     };
 
     // 센서 종류별 상세 도움말(설정 > 센서 종류 관리 > 도움말). typeId가 일치하면 해당 내용을, 없으면 일반 안내만 표시.
@@ -1445,6 +1506,7 @@
       cancelTypeEdit: document.getElementById('cancelTypeEdit'),
       typeList: document.getElementById('typeList'),
       openGeneralGuide: document.getElementById('openGeneralGuide'),
+      openAutoPlanGuide: document.getElementById('openAutoPlanGuide'),
       helpDialog: document.getElementById('helpDialog'),
       helpTitle: document.getElementById('helpTitle'),
       helpBody: document.getElementById('helpBody'),
@@ -5796,6 +5858,13 @@
       els.helpDialog.showModal();
     }
 
+    function openAutoPlanGuideDialog() {
+      els.helpTitle.textContent = AUTO_PLAN_GUIDE.title;
+      els.helpBody.innerHTML = renderGuideSections(AUTO_PLAN_GUIDE.sections);
+      els.helpDialog.showModal();
+      els.helpBody.scrollTop = 0;
+    }
+
     function openSensorHelp(typeId) {
       const type = sensorTypeById(typeId);
       const help = SENSOR_HELP_CONTENT[typeId];
@@ -6112,6 +6181,7 @@
     });
 
     els.openGeneralGuide.addEventListener('click', openGeneralGuideDialog);
+    els.openAutoPlanGuide.addEventListener('click', openAutoPlanGuideDialog);
 
     els.saveAlertDays.addEventListener('click', () => {
       const v = Math.max(1, Number(els.alertDays.value || 30));
