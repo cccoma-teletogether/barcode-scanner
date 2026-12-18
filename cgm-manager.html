@@ -779,6 +779,7 @@
                 <option value="16">16개월</option>
                 <option value="17">17개월</option>
                 <option value="18">18개월</option>
+                <option value="all">전체 (계획 끝까지)</option>
               </select>
               <!-- 2개월 이상 보기에서 한 달 걸러 적용하는 테두리·배경 색 -->
               <div id="calAltColorBox" class="cal-alt-color" hidden>
@@ -4859,8 +4860,24 @@
     // 사용계획 캘린더에서 한 번에 보여줄 개월 수(1~18). localStorage에 기억해 다음 방문에도 유지한다.
     const CAL_SPAN_KEY = 'cgm_cal_span';
     const CAL_LONG_SPAN = 3; // 이 개월 수 이상이면 달력만 따로 스크롤해 화면 전체가 길어지지 않게 한다
-    const clampCalSpan = v => Math.min(18, Math.max(1, Math.round(Number(v)) || 1));
+    const CAL_SPAN_ALL = 'all';  // 전체 보기: 현재 보는 달부터 마지막 계획이 끝나는 달까지 이어서 보여준다
+    const CAL_ALL_MAX = 36;      // 전체 보기에서 한 번에 그리는 최대 개월 수(안전장치)
+    const clampCalSpan = v => v === CAL_SPAN_ALL ? CAL_SPAN_ALL : Math.min(18, Math.max(1, Math.round(Number(v)) || 1));
     let planCalSpan = clampCalSpan(localStorage.getItem(CAL_SPAN_KEY));
+
+    // 실제로 그릴 개월 수. 전체 보기면 시작 달부터 마지막 계획 종료일의 달까지(계획이 없거나 이미 지났으면 1개월)
+    function calSpanCount(year, month, allPlans) {
+      if (planCalSpan !== CAL_SPAN_ALL) return planCalSpan;
+      let lastEnd = '';
+      for (const p of allPlans) {
+        const e = planEndDate(p);
+        if (e > lastEnd) lastEnd = e;
+      }
+      if (!lastEnd) return 1;
+      const [ly, lm] = lastEnd.split('-').map(Number);
+      const n = (ly - year) * 12 + (lm - 1 - month) + 1;
+      return Math.min(CAL_ALL_MAX, Math.max(1, n));
+    }
 
     // 연-월부터 monthCount개월을 하나로 이어 붙인 달력 그리드(cal-grid) HTML을 만든다.
     // 2개월 보기에서도 두 달 사이에 빈 칸 없이 같은 주에 이어지고, 다음 달 1일에는 "○월" 표시를 붙인다.
@@ -4972,22 +4989,24 @@
         : null;
 
       // 여러 달 보기는 한 그리드로 이어 붙이고 제목도 "○년 ○월 ~ ○월" 하나로 표시한다
-      const last = new Date(year, month + planCalSpan - 1, 1);
+      const spanCount = calSpanCount(year, month, allPlans);
+      const last = new Date(year, month + spanCount - 1, 1);
       const lastY = last.getFullYear(), lastM = last.getMonth();
-      const title = planCalSpan === 1
+      const title = (spanCount === 1
         ? `${year}년 ${month + 1}월`
-        : `${year}년 ${month + 1}월 ~ ${lastY !== year ? `${lastY}년 ` : ''}${lastM + 1}월`;
+        : `${year}년 ${month + 1}월 ~ ${lastY !== year ? `${lastY}년 ` : ''}${lastM + 1}월`)
+        + (planCalSpan === CAL_SPAN_ALL ? ' · 전체' : '');
 
       // 긴 보기의 스크롤 위치는 같은 기간을 다시 그릴 때(계획 이동·삭제 등) 유지한다. 시작일 수정 중에는 맨 위(해당 달)로
-      const scrollKey = `${year}-${month}-${planCalSpan}`;
+      const scrollKey = `${year}-${month}-${spanCount}`;
       const prevScroller = els.calGrid.querySelector('.cal-scroll');
       const keepTop = !editingStart && prevScroller?.dataset.key === scrollKey ? prevScroller.scrollTop : 0;
 
       els.calGrid.innerHTML = `
         <div class="cal-month-label">${title}</div>
         <span id="calSpanSlot"></span>
-        <div class="cal-scroll${planCalSpan >= CAL_LONG_SPAN ? ' long' : ''}" data-key="${scrollKey}">
-          <div class="cal-grid">${buildMonthGridHtml(year, month, allPlans, editingStart, today, planCalSpan)}</div>
+        <div class="cal-scroll${spanCount >= CAL_LONG_SPAN ? ' long' : ''}" data-key="${scrollKey}">
+          <div class="cal-grid">${buildMonthGridHtml(year, month, allPlans, editingStart, today, spanCount)}</div>
         </div>
       `;
       els.calGrid.style.setProperty('--alt-month', calAltColor());
@@ -4996,7 +5015,7 @@
       // 보기 선택·색상 줄은 매번 새로 만들지 않고 기존 DOM 노드를 그대로 제목 아래로 옮긴다(상태 보존)
       const slot = document.getElementById('calSpanSlot');
       if (slot) slot.replaceWith(calSpanUi.row);
-      renderCalAltColorBox(lastM + 1); // 2개월 보기에서는 lastM이 둘째 달
+      renderCalAltColorBox(lastM + 1, spanCount); // 2개월 보기에서는 lastM이 둘째 달
     }
 
     // 2개월 이상 보기에서 한 달 걸러 칠하는 색상: 프리셋을 누르거나 색상 선택기로 직접 고른다 (설정 calAltColor에 저장)
@@ -5013,12 +5032,12 @@
       const c = state.settings.calAltColor;
       return /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#7fd3b4';
     }
-    function renderCalAltColorBox(secondMonth) {
+    function renderCalAltColorBox(secondMonth, spanCount) {
       const box = calSpanUi.box;
-      box.hidden = planCalSpan < 2;
+      box.hidden = spanCount < 2;
       if (box.hidden) return;
       const cur = calAltColor();
-      calSpanUi.label.textContent = planCalSpan === 2 ? `${secondMonth}월 테두리` : '격월 테두리';
+      calSpanUi.label.textContent = spanCount === 2 ? `${secondMonth}월 테두리` : '격월 테두리';
       calSpanUi.presets.innerHTML = CAL_ALT_PRESETS.map(c =>
         `<button type="button" class="cal-alt-swatch${c === cur ? ' selected' : ''}" data-alt-color="${c}" style="background:${c};" title="${c}" aria-label="색상 ${c}"></button>`).join('');
       calSpanUi.input.value = cur;
