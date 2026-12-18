@@ -763,22 +763,6 @@
               <select id="calSpan" class="cal-span-select">
                 <option value="1">1개월</option>
                 <option value="2">2개월</option>
-                <option value="3">3개월</option>
-                <option value="4">4개월</option>
-                <option value="5">5개월</option>
-                <option value="6">6개월</option>
-                <option value="7">7개월</option>
-                <option value="8">8개월</option>
-                <option value="9">9개월</option>
-                <option value="10">10개월</option>
-                <option value="11">11개월</option>
-                <option value="12">12개월</option>
-                <option value="13">13개월</option>
-                <option value="14">14개월</option>
-                <option value="15">15개월</option>
-                <option value="16">16개월</option>
-                <option value="17">17개월</option>
-                <option value="18">18개월</option>
                 <option value="all">전체 (계획 끝까지)</option>
               </select>
               <!-- 2개월 이상 보기에서 한 달 걸러 적용하는 테두리·배경 색 -->
@@ -4857,12 +4841,13 @@
       }
     }
 
-    // 사용계획 캘린더에서 한 번에 보여줄 개월 수(1~18). localStorage에 기억해 다음 방문에도 유지한다.
+    // 사용계획 캘린더에서 한 번에 보여줄 개월 수(1·2개월 또는 전체). localStorage에 기억해 다음 방문에도 유지한다.
     const CAL_SPAN_KEY = 'cgm_cal_span';
     const CAL_LONG_SPAN = 3; // 이 개월 수 이상이면 달력만 따로 스크롤해 화면 전체가 길어지지 않게 한다
     const CAL_SPAN_ALL = 'all';  // 전체 보기: 현재 보는 달부터 마지막 계획이 끝나는 달까지 이어서 보여준다
     const CAL_ALL_MAX = 36;      // 전체 보기에서 한 번에 그리는 최대 개월 수(안전장치)
-    const clampCalSpan = v => v === CAL_SPAN_ALL ? CAL_SPAN_ALL : Math.min(18, Math.max(1, Math.round(Number(v)) || 1));
+    // 보기는 1개월·2개월·전체 세 가지뿐. 예전에 저장된 3개월 이상 값은 전체 보기로 바꿔 읽는다
+    const clampCalSpan = v => { const n = Math.round(Number(v)); return n === 1 || n === 2 ? n : (v === null || v === undefined || v === '' ? 1 : CAL_SPAN_ALL); };
     let planCalSpan = clampCalSpan(localStorage.getItem(CAL_SPAN_KEY));
 
     // 실제로 그릴 개월 수. 전체 보기면 시작 달부터 마지막 계획 종료일의 달까지(계획이 없거나 이미 지났으면 1개월)
